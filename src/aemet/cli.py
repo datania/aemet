@@ -14,25 +14,26 @@ BATCH_SIZE_DAYS = 15
 
 
 def get_client():
-    """Get API token and create configured httpx client."""
-    api_token = os.environ.get("AEMET_API_TOKEN")
-    if not api_token:
+    """Check configuration and create a client for both request steps."""
+    if not os.environ.get("AEMET_API_TOKEN"):
         print("Error: AEMET_API_TOKEN environment variable not set", file=sys.stderr)
         sys.exit(1)
 
     return httpx.Client(
         timeout=httpx.Timeout(60.0, connect=30.0),
-        params={"api_key": api_token},
         verify=True,
         follow_redirects=True,
     )
 
 
-def _make_request_with_retry(client, url):
+def _make_request_with_retry(client, url, *, api_key=None):
     """Make HTTP request with simple retry logic."""
+    params = {"api_key": api_key} if api_key else None
+    # Query strings can contain an API key or a temporary download signature.
+    path = httpx.URL(url).path
     for attempt in range(1, 6):
         try:
-            response = client.get(url)
+            response = client.get(url, params=params)
             if response.status_code == 429:
                 print(
                     f"Rate limited, waiting 60 seconds... (attempt {attempt}/5)",
@@ -40,9 +41,15 @@ def _make_request_with_retry(client, url):
                 )
             elif response.status_code >= 400:
                 print(
-                    f"HTTP {response.status_code} error: {response.url}",
+                    f"HTTP {response.status_code} error: {path}",
                     file=sys.stderr,
                 )
+                if response.status_code == 401 and api_key and attempt == 5:
+                    raise httpx.HTTPStatusError(
+                        "AEMET rejected the API key. Check or renew AEMET_API_TOKEN.",
+                        request=response.request,
+                        response=response,
+                    )
                 print(
                     f"Waiting 60 seconds before retrying... (attempt {attempt}/5)",
                     file=sys.stderr,
@@ -62,12 +69,15 @@ def _make_request_with_retry(client, url):
             if attempt < 5:
                 time.sleep(60)
 
-    raise Exception(f"Failed to fetch data after 5 attempts: {url}")
+    raise RuntimeError(f"Failed to fetch data after 5 attempts: {path}")
 
 
 def fetch_data(client, url):
     """Fetch data from AEMET API with retry logic and two-step handling."""
-    response = _make_request_with_retry(client, url)
+    # Client-wide params would replace the signature in the returned datos URL.
+    response = _make_request_with_retry(
+        client, url, api_key=os.environ["AEMET_API_TOKEN"]
+    )
     data = response.json()
 
     # Handle AEMET's two-step response
@@ -173,7 +183,8 @@ def fetch_climate_data(client, output_dir, start_date, end_date):
                     file=sys.stderr,
                 )
 
-            except Exception as e:
+            except (RuntimeError, ValueError, OSError) as e:
+                # Only skip batch errors. A rejected API key affects every date.
                 print(
                     f"Error fetching batch {current.date()} to {batch_end.date()}: {e}",
                     file=sys.stderr,

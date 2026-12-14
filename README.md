@@ -5,7 +5,9 @@ Datos de la API de AEMET, a un archivo de distancia. Este repositorio contiene s
 
 ## 🛠️ Configuración
 
-Para ejecutar el scripts en local, necesitas tener `uv` y la variable `AEMET_API_TOKEN` cargada en el entorno. Puedes leer algunas preguntas frecuentes del servicio para saber más sobre la [obtención de la clave y otras cosas](https://opendata.aemet.es/centrodedescargas/docs/FAQs170621.pdf).
+Para ejecutar los scripts en local, necesitas `uv` y una [clave de AEMET OpenData](https://opendata.aemet.es/centrodedescargas/inicio) en la variable de entorno `AEMET_API_TOKEN`.
+
+Si la API devuelve un 401, comprueba la vigencia de la clave. [AEMET está retirando las claves sin caducidad](https://opendata.aemet.es/centrodedescargas/novedades). Las nuevas duran tres meses. Al renovarla, actualiza también el secreto `AEMET_API_TOKEN` de GitHub Actions.
 
 ## 🚀 Uso
 
